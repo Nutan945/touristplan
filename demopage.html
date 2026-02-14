@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Smart Travel Finder</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<style>
+
+/* RESET */
+*{
+  box-sizing:border-box;
+  margin:0;
+  padding:0;
+  font-family:"Segoe UI",Arial,sans-serif;
+}
+
+body{
+  background:#f8fafc;
+  color:#0f172a;
+}
+
+/* HEADER */
+#topbar{
+  background:linear-gradient(135deg,#2563eb,#1e40af);
+  color:white;
+  padding:16px 24px;
+
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  flex-wrap:wrap;
+}
+
+#topbar h1{
+  font-size:22px;
+  font-weight:600;
+}
+
+/* CONTROLS */
+#controls{
+  display:flex;
+  gap:10px;
+}
+
+select,button{
+  padding:8px 14px;
+  border:none;
+  border-radius:6px;
+  font-size:14px;
+}
+
+select{
+  background:white;
+}
+
+button{
+  background:#22c55e;
+  color:white;
+  cursor:pointer;
+  transition:0.2s;
+}
+
+button:hover{
+  background:#16a34a;
+}
+
+/* MAIN */
+#container{
+  max-width:1200px;
+  margin:auto;
+  padding:20px;
+}
+
+/* MAP (HIDDEN) */
+#map{
+  height:0;
+  visibility:hidden;
+}
+
+/* GRID */
+#list{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(280px,1fr));
+  gap:18px;
+}
+
+/* CARD */
+.place{
+  background:white;
+  border-radius:12px;
+  padding:16px;
+
+  box-shadow:0 4px 12px rgba(0,0,0,0.06);
+  transition:0.2s;
+  cursor:pointer;
+
+  display:flex;
+  flex-direction:column;
+}
+
+.place:hover{
+  transform:translateY(-3px);
+  box-shadow:0 8px 20px rgba(0,0,0,0.1);
+}
+
+/* TEXT */
+.place strong{
+  font-size:16px;
+  margin-bottom:6px;
+}
+
+.place-info{
+  font-size:13px;
+  color:#475569;
+  line-height:1.5;
+  margin-bottom:12px;
+}
+
+/* BUTTONS */
+.place-actions{
+  display:flex;
+  gap:8px;
+  margin-top:auto;
+}
+
+.book-btn{
+  background:#2563eb;
+}
+
+.book-btn:hover{
+  background:#1e40af;
+}
+
+.map-btn{
+  background:#0ea5e9;
+}
+
+.map-btn:hover{
+  background:#0284c7;
+}
+
+/* MOBILE */
+@media(max-width:600px){
+
+  #topbar{
+    flex-direction:column;
+    gap:10px;
+  }
+
+  #controls{
+    width:100%;
+  }
+
+  select,button{
+    width:100%;
+  }
+}
+
+</style>
+</head>
+
+<body>
+
+<!-- HEADER -->
+<div id="topbar">
+
+  <h1>🏨 Smart Travel Finder</h1>
+
+  <div id="controls">
+
+    <select id="placeType" onchange="searchNearby()">
+      <option value="hotel" selected>Hotels</option>
+      <option value="tourist_attraction">Attractions</option>
+      <option value="restaurant">Restaurants</option>
+      <option value="cafe">Cafes</option>
+      <option value="hospital">Hospitals</option>
+    </select>
+
+    <button onclick="searchNearby()">🔍 Search</button>
+
+  </div>
+
+</div>
+
+
+<!-- CONTENT -->
+<div id="container">
+
+  <div id="map"></div>
+
+  <div id="list"></div>
+
+</div>
+
+
+<!-- GOOGLE MAP -->
+<script
+src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCH5zMZ1JdMFTTcyT-beqe3VUIvnXf6frI&libraries=places&callback=initMapWithDestination"
+async defer></script>
+
+
+<script>
+
+// ================= URL PARAM =================
+function getQueryParam(name){
+  return new URLSearchParams(window.location.search).get(name);
+}
+
+function getBudgetParam(){
+  return parseInt(new URLSearchParams(window.location.search).get("budget"));
+}
+
+
+// ================= PRICE =================
+function getEstimatedPriceRange(level){
+
+  switch(level){
+    case 0: return "🆓 Free";
+    case 1: return "₹1k – ₹2k (Low)";
+    case 2: return "₹2k – ₹4k (Medium)";
+    case 3: return "₹4k – ₹7k (High)";
+    case 4: return "₹7k+ (Luxury)";
+    default: return "N/A";
+  }
+}
+
+
+// ================= GLOBAL =================
+let map,placesService,markers=[];
+
+
+// ================= INIT =================
+function initMapWithDestination(){
+
+  let destination=getQueryParam("destination")||"India";
+  let budget=getBudgetParam()||3000;
+
+  destination += ", India";
+
+  map=new google.maps.Map(document.getElementById("map"),{
+    zoom:13,
+    center:{lat:20.5937,lng:78.9629}
+  });
+
+  placesService=new google.maps.places.PlacesService(map);
+
+  const geocoder=new google.maps.Geocoder();
+
+  geocoder.geocode({address:destination},(res,status)=>{
+
+    if(status==="OK"){
+
+      const loc=res[0].geometry.location;
+
+      map.setCenter(loc);
+
+      new google.maps.Marker({
+        map,
+        position:loc,
+        title:destination
+      });
+
+      searchNearby();
+
+    }else{
+      alert("Destination not found!");
+    }
+  });
+}
+
+
+// ================= CLEAR =================
+function clearMarkers(){
+
+  markers.forEach(m=>m.setMap(null));
+
+  markers=[];
+}
+
+
+// ================= SEARCH =================
+function searchNearby(){
+
+  if(!map||!placesService){
+    alert("Map loading...");
+    return;
+  }
+
+  clearMarkers();
+
+  document.getElementById("list").innerHTML="⏳ Loading...";
+
+  const type=document.getElementById("placeType").value;
+
+  const budget=getBudgetParam()||3000;
+
+
+  // Budget -> Level
+  let level=2;
+
+  if(budget<=2000) level=1;
+  else if(budget<=4000) level=2;
+  else if(budget<=7000) level=3;
+  else level=4;
+
+
+  placesService.nearbySearch({
+
+    location:map.getCenter(),
+    radius:3000,
+    type:type
+
+  },(results,status)=>{
+
+    document.getElementById("list").innerHTML="";
+
+    if(status!==google.maps.places.PlacesServiceStatus.OK){
+      console.log("Failed:",status);
+      return;
+    }
+
+
+    results.forEach(place=>{
+
+      // Marker
+      const marker=new google.maps.Marker({
+        map,
+        position:place.geometry.location,
+        title:place.name
+      });
+
+      markers.push(marker);
+
+
+      // Card
+      const div=document.createElement("div");
+      div.className="place";
+
+      const lat=place.geometry.location.lat();
+      const lng=place.geometry.location.lng();
+
+      const isHotel=type==="hotel";
+
+      const price=isHotel
+        ? getEstimatedPriceRange(level)
+        : "";
+
+
+      div.innerHTML=`
+
+        <strong>${place.name}</strong>
+
+        <div class="place-info">
+
+          📍 ${place.vicinity||"Not available"}<br>
+
+          ${place.rating?`⭐ ${place.rating}<br>`:""}
+
+          ${place.user_ratings_total?`👥 ${place.user_ratings_total} reviews<br>`:""}
+
+          ${isHotel?`<b>💰 Price:</b> ${price}<br>`:""}
+
+        </div>
+
+        <div class="place-actions">
+
+          ${isHotel?`<button class="book-btn">Book</button>`:""}
+
+          <button class="map-btn">Map</button>
+
+        </div>
+      `;
+
+
+      // Focus
+      div.onclick=()=>{
+        map.panTo(place.geometry.location);
+        map.setZoom(16);
+      };
+
+
+      // Book
+      if(isHotel){
+
+        div.querySelector(".book-btn").onclick=(e)=>{
+
+          e.stopPropagation();
+
+          alert("Booking coming soon!");
+        };
+      }
+
+
+      // Map
+      div.querySelector(".map-btn").onclick=(e)=>{
+
+        e.stopPropagation();
+
+        window.open(
+          `https://www.google.com/maps?q=${lat},${lng}`,
+          "_blank"
+        );
+      };
+
+
+      document.getElementById("list").appendChild(div);
+
+    });
+  });
+}
+
+</script>
+
+</body>
+</html>
